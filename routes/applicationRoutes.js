@@ -20,5 +20,4 @@ router.get('/:id', protect, authorize('admin'), getApplicationById);
 router.put('/:id', protect, authorize('admin'), updateApplication);
 router.delete('/:id', protect, authorize('admin'), deleteApplication);
 router.post('/:id/accept', protect, authorize('admin'), acceptApplication);
-
 module.exports = router;

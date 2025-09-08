@@ -1,14 +1,34 @@
 const Application = require('../models/Application');
 const nodemailer = require('nodemailer');
+const { Types } = require('mongoose');
+const path = require('path');
 
-// Configure nodemailer transporter (add your email service details)
-const transporter = nodemailer.createTransport({
-    service: 'gmail', // Or 'outlook', 'yahoo', etc.
-    auth: {
-        user: process.env.EMAIL_USER, // Your email address
-        pass: process.env.EMAIL_PASS, // Your email password or app-specific password
-    },
-});
+// Configure Nodemailer transporter based on SMTP env with safe fallbacks
+// - secure: true only for 465; false for 587/25; enforce TLSv1.2
+// - supports both SMTP_* and legacy EMAIL_* env vars
+function createTransporter() {
+    const hostFromEnv = process.env.SMTP_HOST;
+    const user = process.env.SMTP_USER || process.env.EMAIL_USER;
+    const pass = process.env.SMTP_PASS || process.env.EMAIL_PASS;
+
+    // If SMTP_HOST not set but EMAIL_USER is present (common with Gmail), default to Gmail host
+    const host = hostFromEnv || (user ? 'smtp.gmail.com' : undefined);
+    const port = Number(process.env.SMTP_PORT || (host === 'smtp.gmail.com' ? 465 : 587));
+    const secure = port === 465; // only true for 465
+
+    if (!host || !user || !pass) {
+        return null; // signal misconfiguration
+    }
+
+    return nodemailer.createTransport({
+        host,
+        port,
+        secure,
+        auth: { user, pass },
+        tls: { minVersion: 'TLSv1.2' },
+    });
+}
+
 // @desc    Submit a new application
 // @route   POST /api/applications
 // @access  Public
@@ -163,62 +183,114 @@ const deleteApplication = async (req, res) => {
 // @access  Private (Admin only)
 const acceptApplication = async (req, res) => {
     try {
-        const application = await Application.findById(req.params.id);
+        const { id } = req.params;
+        if (!Types.ObjectId.isValid(id)) {
+            return res.status(400).json({ message: 'Invalid id' });
+        }
+
+        const application = await Application.findById(id);
         if (!application) {
-            return res.status(404).json({ message: 'Application not found.' });
+            return res.status(404).json({ message: 'Application not found' });
+        }
+        if (application.status === 'accepted') {
+            return res.status(409).json({ message: 'Already accepted' });
         }
 
-        // Optional: Update application status in DB (e.g., add a 'status' field to Application model)
-        // If you add a 'status' field, make sure to update your Application.js schema as well.
-        // For now, we'll just send the email.
-        if (application.status !== 'accepted') { // Prevent sending multiple emails if already accepted
-            application.status = 'accepted';
-            await application.save();
+        // Ensure email transport is configured
+        const transporter = createTransporter();
+        if (!transporter) {
+            console.error('Email transport is not configured. Missing SMTP_HOST/SMTP_USER/SMTP_PASS or EMAIL_USER/EMAIL_PASS.');
+            return res.status(500).json({ message: 'Email is not configured on the server.' });
         }
 
+        // Compose email using application data
+        const fullName = `${application.firstName} ${application.lastName}`.trim();
+        const to = application.email;
+        const project = application.projectAppliedFor;
 
-        const { applicantName, projectName, email } = req.body;
-
-        // Email content
         const mailOptions = {
-            from: process.env.EMAIL_USER,
-            to: email,
-            subject: `Congratulations! Your Lifewood Application for ${projectName} has been Accepted!`,
+            from: process.env.MAIL_FROM || process.env.SMTP_USER || process.env.EMAIL_USER,
+            to,
+            subject: `Your Lifewood Application for ${project} — Accepted`,
+            text: `Dear ${fullName},\n\nWe’re pleased to inform you that your application for the ${project} project at Lifewood has been accepted.\n\nWhat happens next:\n• Our team will reach out shortly with onboarding details and timelines.\n• Please be ready to share any documents we may request.\n\nIf you have any questions, reply to this email or contact info@lifewood.com.\n\nBest regards,\nThe Lifewood Team\nLifewood Headquarters · Malaysia`,
             html: `
-                <div style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
-                    <h2 style="color: #046241;">Dear ${applicantName},</h2>
-                    <p>We are thrilled to inform you that your application for the <strong>${projectName}</strong> project at Lifewood has been accepted!</p>
-                    <p>This is an exciting opportunity to join our team and contribute to groundbreaking AI initiatives.</p>
-                    <p>Our team will be in touch shortly to discuss the next steps, including onboarding and project details. Please keep an eye on your inbox for further communications.</p>
-                    <p>In the meantime, if you have any immediate questions, feel free to reply to this email or contact us at <a href="mailto:info@lifewood.com" style="color: #FFB347;">info@lifewood.com</a>.</p>
-                    <p>We look forward to welcoming you to the Lifewood family!</p>
-                    <br>
-                    <p>Best regards,</p>
-                    <p>The Lifewood Team</p>
-                    <hr style="border: 0; border-top: 1px solid #eee; margin: 20px 0;">
-                    <p style="font-size: 0.8em; color: #777;">Lifewood Headquarters: Malaysia</p>
-                </div>
+              <div style="margin:0;padding:0;background:#f6f8fb;font-family:Arial, Helvetica, sans-serif;color:#111827;">
+                <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="background:#f6f8fb;padding:24px 8px;">
+                  <tr>
+                    <td align="center">
+                      <table width="600" cellpadding="0" cellspacing="0" role="presentation" style="max-width:600px;background:#ffffff;border-radius:12px;border:1px solid #e5e7eb;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,0.05);">
+                        <tr>
+                          <td align="center" style="padding:20px 24px;background:#ffffff;">
+                            <img src="cid:lifewood-logo1" alt="Lifewood" width="160" style="display:block;height:auto;border:0;">
+                          </td>
+                        </tr>
+                        <tr>
+                          <td style="padding:28px 28px 6px 28px;">
+                            <h1 style="margin:0 0 6px 0;font-size:22px;line-height:1.35;color:#043f2f;">Application Accepted</h1>
+                            <p style="margin:0;font-size:14px;color:#6b7280;">${project}</p>
+                          </td>
+                        </tr>
+                        <tr>
+                          <td style="padding:6px 28px 8px 28px;">
+                            <p style="margin:16px 0 0 0;font-size:16px;line-height:1.7;color:#111827;">Dear ${fullName},</p>
+                            <p style="margin:12px 0 0 0;font-size:16px;line-height:1.7;">We are pleased to inform you that your application for the <strong>${project}</strong> project at Lifewood has been accepted.</p>
+                            <p style="margin:12px 0 0 0;font-size:16px;line-height:1.7;">Our team will contact you shortly to share onboarding details, timelines, and next steps. Please keep an eye on your inbox.</p>
+
+                            <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="margin:18px 0 0 0;background:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;">
+                              <tr>
+                                <td style="padding:14px 16px;">
+                                  <p style="margin:0 0 6px 0;font-weight:bold;color:#043f2f;font-size:14px;">What happens next</p>
+                                  <ul style="margin:8px 0 0 18px;padding:0;color:#374151;font-size:14px;line-height:1.7;">
+                                    <li>A coordinator will reach out with onboarding instructions and schedule.</li>
+                                    <li>Be prepared to provide any requested documents or confirmations.</li>
+                                  </ul>
+                                </td>
+                              </tr>
+                            </table>
+
+                            <div style="margin:18px 0 0 0;padding:14px 16px;background:#ffffff;border:1px solid #e5e7eb;border-radius:8px;">
+                              <p style="margin:0 0 4px 0;font-weight:bold;color:#043f2f;font-size:14px;">Questions?</p>
+                              <p style="margin:0;font-size:14px;color:#374151;">Reply to this email or contact us at <a href="mailto:info@lifewood.com" style="color:#0ea5e9;text-decoration:none;">info@lifewood.com</a>.</p>
+                            </div>
+
+                            <p style="margin:18px 0 0 0;font-size:16px;line-height:1.7;">We look forward to working with you.</p>
+                            <p style="margin:12px 0 0 0;font-size:16px;line-height:1.7;">Best regards,<br>The Lifewood Team</p>
+                          </td>
+                        </tr>
+                        <tr>
+                          <td style="padding:18px 28px;background:#ffffff;border-top:1px solid #e5e7eb;">
+                            <p style="margin:0;font-size:12px;color:#9ca3af;">Lifewood Headquarters · Malaysia</p>
+                          </td>
+                        </tr>
+                      </table>
+                    </td>
+                  </tr>
+                </table>
+              </div>
             `,
+            attachments: [
+                {
+                    filename: 'lifewood-logo1.png',
+                    path: path.join(__dirname, '..', 'public', 'lifewood-logo1.png'),
+                    cid: 'lifewood-logo1'
+                }
+            ],
         };
 
-        await transporter.sendMail(mailOptions);
-        console.log(`Acceptance email sent to ${email} for project ${projectName}`);
+        const info = await transporter.sendMail(mailOptions);
+        console.log('Acceptance email sent:', { to, project, messageId: info && info.messageId });
 
-        res.status(200).json({ message: 'Acceptance email sent successfully!' });
+        // Mark accepted only after successful email send
+        application.status = 'accepted';
+        await application.save();
+
+        return res.status(200).json({ message: 'Acceptance email sent and application marked as accepted.' });
     } catch (error) {
-        console.error('Error accepting application and sending email:', error);
-
-        if (error.name === 'CastError') {
-            return res.status(400).json({ message: 'Invalid application ID.' });
-        }
-        if (error.name === 'ValidationError') {
-            return res.status(400).json({ message: 'Validation failed.', errors: error.errors });
-        }
-
-        res.status(500).json({
-            message: 'Server error during application acceptance or email sending.',
-            error: process.env.NODE_ENV === 'development' ? error.message : undefined
-        });
+        console.error('Accept route error:', error);
+        // Common SMTP hints
+        // - ETIMEDOUT: firewall/ISP blocking 465/587/25
+        // - CERT issues: verify TLS or set tls.rejectUnauthorized=false (dev only)
+        return res.status(500).json({ message: 'Failed to send acceptance email.' });
     }
 };
 
