@@ -21,7 +21,8 @@ app.use(express.json()); // Body parser for JSON
 // CORS configuration for both development and production
 const allowedOrigins = [
     'http://localhost:5173', // Development frontend
-    'https://lifewood-frontend.vercel.app' // Production frontend
+    'https://lifewood-frontend.vercel.app', // Production frontend
+    'https://lifewood-backend.onrender.com' // Backend URL (for any self-referencing requests)
 ];
 
 app.use(cors({
@@ -32,12 +33,15 @@ app.use(cors({
         if (allowedOrigins.includes(origin)) {
             return callback(null, true);
         } else {
+            console.log('CORS blocked origin:', origin);
             const msg = 'The CORS policy for this site does not allow access from the specified Origin.';
             return callback(new Error(msg), false);
         }
     },
-    methods: 'GET,HEAD,PUT,PATCH,POST,DELETE',
+    methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
     credentials: true,
+    optionsSuccessStatus: 200 // Some legacy browsers choke on 204
 }));
 
 // Routes
