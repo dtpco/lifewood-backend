@@ -17,18 +17,32 @@ const app = express();
 
 // Middleware
 app.use(express.json()); // Body parser for JSON
+
+// CORS configuration for both development and production
+const allowedOrigins = [
+    'http://localhost:5173', // Development frontend
+    'https://lifewood-frontend.vercel.app' // Production frontend
+];
+
 app.use(cors({
-    origin: 'http://localhost:5173', // Allow your frontend's origin (Vite default)
+    origin: function (origin, callback) {
+        // Allow requests with no origin (like mobile apps or curl requests)
+        if (!origin) return callback(null, true);
+
+        if (allowedOrigins.includes(origin)) {
+            return callback(null, true);
+        } else {
+            const msg = 'The CORS policy for this site does not allow access from the specified Origin.';
+            return callback(new Error(msg), false);
+        }
+    },
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE',
     credentials: true,
 }));
 
 // Routes
-const allowAll = allowedOrigins.includes('https://lifewood-frontend.vercel.app/');
-
 app.use('/api/applications', applicationRoutes);
 app.use('/api/auth', authRoutes);
-    if (allowAll) return callback(null, true);
 
 // Simple root route
 app.get('/', (req, res) => {
@@ -38,6 +52,6 @@ app.get('/', (req, res) => {
 // Call the seeder after successful database connection
 createDefaultAdmin();
 
-const PORT = process.env.PORT || 5000 || 3000;
+const PORT = process.env.PORT || 5000;
 
 app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
