@@ -24,7 +24,7 @@ app.use(cors({
 }));
 
 // Routes
-const allowAll = allowedOrigins.includes('*');
+const allowAll = allowedOrigins.includes('https://lifewood-frontend.vercel.app/');
 
 app.use('/api/applications', applicationRoutes);
 app.use('/api/auth', authRoutes);
