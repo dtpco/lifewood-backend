@@ -24,8 +24,11 @@ app.use(cors({
 }));
 
 // Routes
+const allowAll = allowedOrigins.includes('*');
+
 app.use('/api/applications', applicationRoutes);
 app.use('/api/auth', authRoutes);
+    if (allowAll) return callback(null, true);
 
 // Simple root route
 app.get('/', (req, res) => {

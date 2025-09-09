@@ -2,10 +2,10 @@ const mongoose = require('mongoose');
 
 const connectDB = async () => {
     try {
-        const mongoURI = process.env.MONGO_URI;
-        
+        const mongoURI = process.env.MONGODB_URI || process.env.MONGO_URI;
+
         if (!mongoURI) {
-            console.error('MONGO_URI is not defined in environment variables');
+            console.error('MONGODB_URI (or MONGO_URI) is not defined in environment variables');
             process.exit(1);
         }
 
